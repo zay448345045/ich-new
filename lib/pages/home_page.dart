@@ -261,6 +261,17 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// 当前用于调 `GetUserPreviewApi` 的令牌。
+  ///
+  /// `UserLoginApi` 可能换发新令牌，只有拿不到新值时才退回扫码登录那一个；
+  /// 票据页的会话校验（`TicketPage.token`）也用这一份。
+  String get _sessionToken {
+    final gameToken = _session.gameLogin?.token;
+    return (gameToken != null && gameToken.isNotEmpty)
+        ? gameToken
+        : widget.token;
+  }
+
   Widget _buildTab(HomeTab tab) {
     switch (tab) {
       case HomeTab.home:
@@ -285,7 +296,9 @@ class _HomePageState extends State<HomePage> {
         return TicketPage(
           userId: widget.userId,
           cookies: _session.cookies,
+          token: _sessionToken,
           loginDateTime: _session.gameLogin?.loginDateTime,
+          loginId: _session.gameLogin?.loginId,
           playerRating:
               _userData?.playerRating ?? _preview?.playerRating ?? 0,
           onLogoutRequested: _session.gameLogin != null

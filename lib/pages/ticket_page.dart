@@ -15,9 +15,19 @@ class TicketPage extends StatefulWidget {
   final int userId;
   final String? cookies;
 
+  /// 扫码登录拿到的令牌，只用于发票前补一次 GetUserPreviewApi。
+  ///
+  /// Eaquira `sdgb/ticket.py` 是先 Preview 判 `isLogin`、再 Login、再发票；本页
+  /// 跑在 UserLoginApi 之后，所以这次 Preview 是用来确认「这次会话还挂在机上」。
+  final String? token;
+
   /// `loginDateTime` 来自 HomePage 启动时执行的 UserLoginApi。
   /// 为 `null` 时表示当前未持有有效登录态（例如 isInherit 账号或登录失败）。
   final int? loginDateTime;
+
+  /// UserLoginApi 返回的 `loginId`，与 Preview 回读到的 `loginId` 比对，
+  /// 判断账号是否已经被别的机台顶掉。服务器没带这个字段时是 `null`。
+  final int? loginId;
   final int playerRating;
 
   /// 当用户勾选"完成后自动退出登录"时，由 HomePage 负责发送 logout 包。
@@ -28,7 +38,9 @@ class TicketPage extends StatefulWidget {
     required this.userId,
     required this.playerRating,
     this.cookies,
+    this.token,
     this.loginDateTime,
+    this.loginId,
     this.onLogoutRequested,
   });
 
@@ -105,6 +117,8 @@ class _TicketPageState extends State<TicketPage>
     }
     final guard = riskPreconditionError(
       loginDateTime: widget.loginDateTime,
+      // 这里不强制 loginId：恢复出来的 Cookie 会话不一定带得到它，缺字段不该
+      // 直接判成「未登录」。真判断顶号交给下面的 [_verifySession]。
       loginId: null,
       cooldownRemaining: cooldownRemaining,
       notLoggedInMessage: AppStrings.ticketNotLoggedIn,
@@ -130,6 +144,12 @@ class _TicketPageState extends State<TicketPage>
     clearRiskError();
 
     try {
+      // Eaquira `sdgb/ticket.py` 的第一步就是 GetUserPreviewApi：`isLogin` 为假
+      // 说明这次会话已经不在机上（被顶掉 / 已登出），继续发票只会换来一个
+      // 没有意义的 returnCode，所以在真正写数据之前先拦一次。
+      updateRiskStep(RiskStep.fetchData, AppStrings.stepCheckSession);
+      await _verifySession(service);
+
       updateRiskStep(RiskStep.upload);
       await service.upsertUserChargeLog(
         userId: widget.userId,
@@ -152,6 +172,31 @@ class _TicketPageState extends State<TicketPage>
       reportRiskError(e);
     } finally {
       setRiskRunning(false);
+    }
+  }
+
+  /// 发票前用 GetUserPreviewApi 复核这次会话。
+  ///
+  /// 没有令牌（恢复出来的 Cookie 会话可能拿不到）就跳过，服务器缺 `loginId`
+  /// 时也不比对该字段，只有明确说了 `isLogin=false` 或 `loginId` 换成别的值
+  /// 才拦下来——避免把服务器的字段缺失当成「未登录」。
+  Future<void> _verifySession(TitleApiService service) async {
+    final token = widget.token;
+    if (token == null || token.isEmpty) return;
+
+    final preview = await service.getUserPreview(
+      userId: widget.userId,
+      token: token,
+    );
+    if (!preview.isLogin) {
+      throw const TitleApiException(AppStrings.ticketSessionExpired);
+    }
+    final sessionLoginId = widget.loginId;
+    if (sessionLoginId != null &&
+        sessionLoginId != 0 &&
+        preview.loginId != 0 &&
+        preview.loginId != sessionLoginId) {
+      throw const TitleApiException(AppStrings.ticketLoggedInElsewhere);
     }
   }
 
@@ -193,7 +238,9 @@ class _TicketPageState extends State<TicketPage>
             step: riskStep,
             message: riskStepMessage,
             error: riskError,
+            failedStage: riskLastStage,
             steps: [
+              (RiskStep.fetchData, AppStrings.stepCheckSession),
               (RiskStep.upload, AppStrings.stepChargeTicket),
               if (riskAutoLogout) (RiskStep.logout, AppStrings.stepLogout),
             ],
