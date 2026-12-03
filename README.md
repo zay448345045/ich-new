@@ -167,13 +167,24 @@ flowchart TB
 <details>
 <summary><b>登录与传输</b>：aimedb 签名、TLS 指纹与 WinHTTP</summary>
 
-- **扫码登录**：`ApiService` 对齐 Astral 的 `api/Chime.py` —— 端点与签名盐写死在代码里
+- **扫码登录**：`ApiService` 对齐 Eaquira 的 `sdgb/chime.py`（`QRApi`，与 Astral 的
+  `api/Chime.py` 同源）—— 端点与签名盐写死在代码里
   （`https://ai.sys-allnet.cn/wc_aime/api/get_data`），签名是
-  `SHA-256(完整 Keychip + 本机本地时间 + 签名盐)`，请求体带 `titlekey: SDGB`，
-  `qrCode` 只发 84 串的第 21 位起的 64 位载荷；请求头**不能带 Content-Type**，
-  带了 aimedb 直接回 `errorID=57`。输入既可以是 84 位二维码串，也可以是
-  `wq.wahlap.net/qrcode/req/….html` 二维码链接；Keychip 设置里填 11 位短值也能用，
-  会按 placeId 补成完整形式（扫码登录用完整形式，游戏服务器才用短值）。
+  `SHA-256(完整 Keychip + 东京时间 + 签名盐)`，时间戳取 `Asia/Tokyo` 的
+  `yymmddHHmmss`（服务器按日本时间校验，不跟设备本地时区走）；请求体是
+  `chipID / openGameID / key / qrCode / timestamp / titlekey` 六个字段，
+  `titlekey` 必须是 `SDGB`（Eaquira 的 `QRApi` 少了这个字段，是它的缺陷：缺了服务器
+  回 `errorID=54`），`qrCode` 只发二维码串**末尾 64 位**。输入既可以是 84 位二维码串，
+  也可以是 `wq.wahlap.net/qrcode/req/….html` 二维码链接；Keychip 设置里填 11 位短值
+  也能用，会按 placeId 补成完整形式（扫码登录用完整形式，游戏服务器才用短值）。
+- **aimedb 错误码**：`0` 成功，返回 `userID` + `token`；`1` 二维码无效 / 已过期 /
+  **已被使用**（一张码只能换一次登录凭证，重复提交必然拿到 1）；`54` 缺 `titlekey`
+  或值无法识别；`57` `titlekey` 有值但服务器不接受（大小写不对、带空格、别的
+  title）。文案统一由 `describeAimedbError` 给出。
+- **功能票**：`TicketPage` 对齐 Eaquira 的 `sdgb/ticket.py` —— 先 `GetUserPreviewApi`
+  确认会话还挂着（`isLogin=false` 直接拦下），再发 `UpsertUserChargelogApi`，
+  需要时最后 `UserLogoutApi`。功能票不走 playlog / `UpsertUserAll`；
+  `UserLoginApi` 的 `returnCode=106` 单独提示「chime 校验失败」。
 - **登录传输**：`AimedbTransport` 在 Windows 上走 WinHTTP FFI（`dart:ffi` +
   `Isolate.run`），其他平台走 Dart `HttpClient` 并手动补上服务器缺失的 GlobalSign
   中间证书。这么做是为了绕开服务器对 Dart/BoringSSL 的 TLS 指纹拦截——握手能被接受，

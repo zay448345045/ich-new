@@ -84,16 +84,27 @@ lib/
 - **QR decoding is native-only**: `services/qr_service.dart` calls the
   `dev.naominet.ichino/qr_scanner` MethodChannel, implemented by Android's `MainActivity` and
   iOS's `SceneDelegate`. Desktop has no handler, so image-based QR scanning is mobile-only.
-- **Auth flow**: `ApiService.login()` is a port of Astral's `api/Chime.py`. It normalizes the pasted
-  input (84-char `SGWCMAID…` string, or a `wq.wahlap.net/qrcode/req/….html` link) and POSTs
+- **Auth flow**: `ApiService.login()` ports Eaquira's `sdgb/chime.py` `QRApi` (same protocol as
+  Astral's `api/Chime.py`). It normalizes the pasted input (84-char `SGWCMAID…` string, or a
+  `wq.wahlap.net/qrcode/req/….html` link) and POSTs
   `{chipID, openGameID, key, qrCode, timestamp, titlekey}` to the hardcoded aimedb endpoint
-  `https://ai.sys-allnet.cn/wc_aime/api/get_data`. The `key` is
-  `SHA-256(完整 Keychip + timestamp + 内置签名盐)` upper-hex; `qrCode` is the 64-char payload
-  (`input[20:]`), not the whole string. The request **must not carry a Content-Type header** —
-  aimedb answers `errorID: 57` when it does — so it is sent via `http.Request` + `bodyBytes`.
-  `chipID` uses the full hyphenated Keychip (`TitleServerConfig.fullKeychipId`), while the title
-  server keeps using the 11-char short `clientId`. A successful response has `errorID: 0` and
-  returns `userID` + `token`.
+  `https://ai.sys-allnet.cn/wc_aime/api/get_data`. `titlekey` must be `"SDGB"`; Eaquira's `QRApi`
+  omits it, which is a bug there — the live server answers `errorID: 54` without it.
+  The `key` is `SHA-256(完整 Keychip + timestamp + 内置签名盐)` upper-hex; `qrCode` is the last 64
+  characters of the QR string (`qrPayload`, i.e. `qr_code[-64:]`), not the whole string.
+  Requests are sent via `http.Request` + `bodyBytes`, so no Content-Type is attached (carrying one
+  turns out to be harmless, but there is no reason to add it). `chipID` uses the full hyphenated
+  Keychip (`TitleServerConfig.fullKeychipId`), while the title server keeps using the 11-char short
+  `clientId`. `describeAimedbError` maps the codes users actually hit: `0` success (`userID` +
+  `token`), `1` QR invalid / expired / already redeemed (one QR yields one token), `54` missing or
+  unrecognized `titlekey`, `57` a `titlekey` the server rejects (wrong case, trailing space, another
+  title).
+- **Ticket flow**: `TicketPage` mirrors Eaquira's `sdgb/ticket.py` — `GetUserPreviewApi`
+  (`isLogin` false ⇒ 会话已失效), then `UpsertUserChargelogApi`, then an optional logout. Tickets do
+  **not** go through playlog / `UpsertUserAll`; the chargelog payload follows the protocol doc
+  (`userChargelog` + `userCharge` + `loginDateTime`) instead of Eaquira's dangling
+  `requestData_UserChargelog`. `userLoginFull` special-cases `returnCode == 106`
+  (`userLoginChimeFailedCode`) as 「chime 校验失败」before the generic non-1 error.
 - **Title server transport**: `TitleApiService` derives the URL path from
   `MD5(apiName + salt + obfuscateParam)`, JSON → ZLib → AES-CBC encodes/decodes, and keeps the
   `JSESSIONID` cookie. `getUserPreview` and every other API go through the same `_callApi` helper.
@@ -111,8 +122,10 @@ lib/
   message (protocol failures stay readable), anything else keeps `toString()` for debugging.
   Use the `core/json_value.dart` helpers for loose server JSON instead of ad-hoc casts, and
   `core/date_time_format.dart` for UTC+8 timestamps.
-- **The login timestamp is the device's local wall-clock time** (`yymmddHHmmss`), matching the
-  arcade cabinet; it is not pinned to any fixed UTC offset.
+- **The aimedb login timestamp is Asia/Tokyo time** (`yymmddHHmmss`, see
+  `ApiService.formatTokyoTimestamp`), not the device's local wall clock: the server validates it
+  against JST. `ApiService.formatTimestamp` still formats a `DateTime` as-is for anything that wants
+  local wall-clock output.
 
 ### Notable Dependencies
 
