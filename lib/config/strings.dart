@@ -154,6 +154,16 @@ class AppStrings {
   static const selectedTicket = '已选票';
   static const ticketUsed = '功能票使用完成';
   static const ticketCooldownSeconds = 60;
+
+  // Chime / 会话校验（对齐 Eaquira sdgb/ticket.py：Preview → Login → Chargelog → Logout）
+  static const stepCheckSession = '校验游戏会话';
+  static const userLoginChimeFailed =
+      'chime 校验失败（UserLoginApi returnCode=106）：扫码登录的凭证与服务端会话不匹配，请重新扫码登录。';
+  static const ticketSessionExpired =
+      '游戏会话已失效（GetUserPreviewApi isLogin=false），请重新登录后再使用功能票。';
+  static const ticketLoggedInElsewhere =
+      '该账号已在他处登录（Preview 的 loginId 与本会话不一致），请先结束其他会话后再使用功能票。';
+
   static String ticketCooldownCountdown(int remaining) => '冷却中，剩余 $remaining 秒';
   static String ticketCooldownNotice(int remaining) =>
       '登录后需冷却 $ticketCooldownSeconds 秒，剩余 $remaining 秒后可使用功能票。';

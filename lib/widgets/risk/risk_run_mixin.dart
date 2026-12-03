@@ -17,8 +17,19 @@ mixin RiskRunMixin<T extends StatefulWidget> on State<T> {
   String riskStepMessage = '';
   String? riskError;
 
+  RiskStep _lastActiveStep = RiskStep.idle;
+
+  /// 最近一次真正执行到的阶段。
+  ///
+  /// [reportRiskError] 会把 [riskStep] 切成 [RiskStep.failed]，失败落点就丢了；
+  /// 阶段卡需要它来把红叉打在实际挂掉的那一行（例如功能票的会话校验）上。
+  RiskStep get riskLastStage => _lastActiveStep;
+
   void updateRiskStep(RiskStep step, [String? message]) {
     if (!mounted) return;
+    if (step != RiskStep.failed && step != RiskStep.idle) {
+      _lastActiveStep = step;
+    }
     setState(() {
       riskStep = step;
       riskStepMessage = message ?? '';

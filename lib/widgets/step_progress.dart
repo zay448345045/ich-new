@@ -19,12 +19,20 @@ class StepProgressCard extends StatelessWidget {
   /// 要展示的 (阶段, 文案) 列表，按执行顺序给出。不含 [RiskStep.idle] / [RiskStep.failed]。
   final List<(RiskStep, String)> steps;
 
+  /// [step] 为 [RiskStep.failed] 时，红叉打在哪一行。
+  ///
+  /// 缺省（`null`）保持旧渲染：不额外标红叉，进度按「发包阶段」回退。页面上有
+  /// 更早的校验阶段时（功能票的会话校验），传 `riskLastStage` 让红叉落在真正
+  /// 失败的那一步。
+  final RiskStep? failedStage;
+
   const StepProgressCard({
     super.key,
     required this.step,
     required this.steps,
     this.message = '',
     this.error,
+    this.failedStage,
   });
 
   @override
@@ -96,14 +104,21 @@ class StepProgressCard extends StatelessWidget {
   }
 
   Widget _row(ThemeData theme, RiskStep stage, String label) {
-    // failed 卡在发包阶段，按原逻辑回退到 upload。
-    final current = step == RiskStep.failed ? RiskStep.upload : step;
+    // failed 时默认只回退到发包阶段（那是最常见的失败点）；页面上有更早的
+    // 校验阶段时由 [failedStage] 指定，让进度条停在真正挂掉的那一行。
+    final current =
+        step == RiskStep.failed ? (failedStage ?? RiskStep.upload) : step;
     const order = [
       RiskStep.fetchData,
       RiskStep.upload,
       RiskStep.logout,
       RiskStep.complete,
     ];
+    // 只有页面明确给了 [failedStage] 才画红叉；没给时保持旧渲染（不打叉），
+    // 免得六个页面的进度卡外观在本次改动里一起变。
+    final failed =
+        step == RiskStep.failed && failedStage != null && stage == failedStage;
+    // `current` 已经是失败落点，排在它后面的阶段自然不会被算成「已完成」。
     final done = order.indexOf(current) > order.indexOf(stage);
     final active = step == stage;
 
@@ -112,17 +127,21 @@ class StepProgressCard extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            done
-                ? Icons.check_circle
-                : active
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_unchecked,
+            failed
+                ? Icons.error
+                : done
+                    ? Icons.check_circle
+                    : active
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
             size: 18,
-            color: done
-                ? Colors.green
-                : active
-                    ? theme.colorScheme.primary
-                    : theme.colorScheme.onSurfaceVariant,
+            color: failed
+                ? theme.colorScheme.error
+                : done
+                    ? Colors.green
+                    : active
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.onSurfaceVariant,
           ),
           const SizedBox(width: 10),
           Expanded(child: Text(label, style: theme.textTheme.bodySmall)),

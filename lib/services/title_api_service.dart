@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:pointycastle/export.dart';
 
+import '../config/strings.dart';
 import '../config/title_server_config.dart';
 import '../core/date_time_format.dart';
 import '../models/user_data.dart';
@@ -28,6 +29,13 @@ String describeApiError(Object error) =>
     error is TitleApiException ? error.message : error.toString();
 
 typedef CookiesChangedCallback = void Function(String cookies);
+
+/// UserLoginApi 的「chime 校验失败」返回码。
+///
+/// 沿用 Eaquira `sdgb/ticket.py` 的判断：`returnCode == 106` 表示这次登录带
+/// 的 chime 凭证不被服务端接受，与其它失败码（缺字段、机器参数不匹配等）
+/// 不是一回事，要给用户一句能自己动手的提示。
+const int userLoginChimeFailedCode = 106;
 
 class UserLoginResult {
   final String token;
@@ -346,11 +354,7 @@ class TitleApiService {
     };
 
     final json = await _callApi(apiName, packet, userId);
-
-    final returnCode = json['returnCode'] as int? ?? -1;
-    if (returnCode != 1) {
-      throw TitleApiException('UserLoginApi returnCode=$returnCode');
-    }
+    ensureUserLoginSucceeded(json);
 
     final loginId = (json['loginId'] as num?)?.toInt() ?? 0;
     final lastLoginDate = json['lastLoginDate'] as String? ?? '';
@@ -362,6 +366,24 @@ class TitleApiService {
       lastLoginDate: lastLoginDate,
       loginDateTime: now,
     );
+  }
+
+  /// 检查 `UserLoginApi` 的 `returnCode`。
+  ///
+  /// 106 = chime 校验失败。Eaquira `sdgb/ticket.py` 把这一码单独拎出来提示
+  /// "chime verfication failed."，因为它不是普通的参数错误：扫码登录拿到的
+  /// token 与服务端当前会话对不上（重扫、换机、会话被顶掉都会走到这里）。
+  ///
+  /// 抽成静态方法只是为了能单测这段判定，行为与直接写在 `userLoginFull` 里一致。
+  static void ensureUserLoginSucceeded(Map<String, dynamic> json) {
+    final raw = json['returnCode'];
+    final returnCode = raw is num ? raw.toInt() : -1;
+    if (returnCode == userLoginChimeFailedCode) {
+      throw const TitleApiException(AppStrings.userLoginChimeFailed);
+    }
+    if (returnCode != 1) {
+      throw TitleApiException('UserLoginApi returnCode=$returnCode');
+    }
   }
 
   // ---- UserLogout ----
@@ -407,7 +429,10 @@ class TitleApiService {
     int playCount = 0,
   }) async {
     const apiName = 'UpsertUserChargelogApi';
-    final now = DateTime.now();
+    // 与 user_all_payload_builder 的 nowTimestamp() 同一口径：服务器按 UTC+8 记
+    // 日程，票的 purchaseDate / validDate 必须跟着服务端日历走，否则设备在别的
+    // 时区会把「次晨 4 点 + 90 天」算到前一天。
+    final now = shanghaiNow();
     final validDate = DateTime(now.year, now.month, now.day, 4, 0, 0)
         .add(const Duration(days: 90));
     final purchaseDateStr = formatPlayDateTime(now);
