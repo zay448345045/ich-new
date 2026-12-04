@@ -17,8 +17,8 @@ on:
         default: false
 permissions:
   contents: write
-concurrency:
-  group: build-${{ github.workflow }}-${{ github.ref }}
+#concurrency:
+#  group: build-${{ github.workflow }}-${{ github.ref }}
 #  cancel-in-progress: false
 
 jobs:
